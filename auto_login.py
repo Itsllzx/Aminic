@@ -11,8 +11,8 @@ FULL_NAME = "محمد حیدری"
 # لیست ساعت‌هایی که قراره تلاش کنه
 ATTEMPT_TIMES = ["08:00", "08:30", "08:45"]
 
-# بعد از ورود موفق، چند دقیقه در کلاس بمونیم
-STAY_MINUTES = 60
+# ساعتی که باید از کلاس خارج بشه (کمی بعد از ۹:۴۰ برای اطمینان)
+LEAVE_TIME_STR = "09:45"
 
 NAME_SELECTORS = [
     'input[placeholder="نام و نام خانوادگی"]',
@@ -30,7 +30,6 @@ def get_targets():
     for t_str in ATTEMPT_TIMES:
         h, m = map(int, t_str.split(":"))
         t = now.replace(hour=h, minute=m, second=0, microsecond=0)
-        # اگر زمان گذشته باشه، برای فردا تنظیمش کن (برای اجرای روزانه)
         if t < now - timedelta(minutes=30):
             t += timedelta(days=1)
         targets.append(t)
@@ -76,7 +75,6 @@ async def main():
         clicked_successfully = False
 
         for target in targets:
-            # اگر ۲۰ ثانیه قبل از زمان هدف هستیم، صفحه رو لود کن
             preload_at = target - timedelta(seconds=20)
             while datetime.now(IRAN_TZ) < preload_at:
                 wait = (preload_at - datetime.now(IRAN_TZ)).total_seconds()
@@ -86,7 +84,6 @@ async def main():
             await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
             await page.wait_for_timeout(3000)
 
-            # پر کردن اسم
             for sel in NAME_SELECTORS:
                 try:
                     loc = page.locator(sel).first
@@ -96,13 +93,11 @@ async def main():
                 except Exception:
                     pass
 
-            # صبر تا راس ساعت
             while datetime.now(IRAN_TZ) < target:
                 await asyncio.sleep(1)
 
             print(f"[{datetime.now(IRAN_TZ).strftime('%H:%M:%S')}] Trying to login for {target.strftime('%H:%M')}...", flush=True)
 
-            # تلاش برای کلیک (به مدت ۲ دقیقه تلاش میکنه، هر ۱۵ ثانیه یکبار)
             for _ in range(8):
                 if await try_click_login(page):
                     clicked_successfully = True
@@ -122,18 +117,24 @@ async def main():
             await browser.close()
             raise SystemExit("❌ Could not click login button in any of the given times.")
 
-        # حالا که وارد شدیم، بذار بمونه
+        # === بخش موندن در کلاس تا ساعت ۹:۴۵ ===
         await page.wait_for_timeout(5000)
         await page.screenshot(path="entered_class.png", full_page=True)
-        print(f"🚪 Entered. Staying for {STAY_MINUTES} minutes...", flush=True)
+        
+        # محاسبه ساعت خروج
+        leave_h, leave_m = map(int, LEAVE_TIME_STR.split(":"))
+        leave_time = datetime.now(IRAN_TZ).replace(hour=leave_h, minute=leave_m, second=0, microsecond=0)
+        
+        print(f"🚪 Entered. Staying until {LEAVE_TIME_STR}...", flush=True)
 
-        for i in range(STAY_MINUTES):
-            await page.wait_for_timeout(60000)
-            print(f"⏱️ {i+1} min...", flush=True)
-            if (i + 1) % 10 == 0:
-                await page.screenshot(path=f"stay_{i+1}min.png", full_page=True)
+        while datetime.now(IRAN_TZ) < leave_time:
+            remaining = (leave_time - datetime.now(IRAN_TZ)).total_seconds()
+            print(f"⏱️ Still in class... ({(int(remaining//60))} minutes remaining)", flush=True)
+            # هر ۱۰ دقیقه یه بار چک میکنیم (که مرورگر کرش نکنه)
+            await asyncio.sleep(min(600, remaining))
 
-        print("✅ Done. Closing browser.", flush=True)
+        print(f"✅ Reached {LEAVE_TIME_STR}. Closing browser.", flush=True)
+        await page.screenshot(path="leaving_class.png", full_page=True)
         await browser.close()
 
 asyncio.run(main())
