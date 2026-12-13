@@ -2,16 +2,14 @@ name: Auto Login Fanotech
 
 on:
   schedule:
-    # 07:50 به وقت ایران → هدف 08:00
+    # 07:50 به وقت ایران (اسکریپت خودش تا 08:45 صبر میکنه)
     - cron: '20 4 * * *'
-    # 08:20 به وقت ایران → هدف 08:30
-    - cron: '50 4 * * *'
   workflow_dispatch:   # اجرای دستی برای تست
 
 jobs:
   login:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120 # چون ممکنه تا ۱ ساعت و نیم درگیر باشه
     steps:
       - uses: actions/checkout@v4
 
@@ -24,24 +22,9 @@ jobs:
           pip install -r requirements.txt
           playwright install --with-deps chromium
 
-      - name: Show UTC and Tehran time
-        run: |
-          echo "UTC:    $(date -u)"
-          echo "Tehran: $(TZ=Asia/Tehran date)"
-          echo "Triggered by: ${{ github.event.schedule }}"
-
-      - name: Run auto login (08:00)
+      - name: Run auto login
         env:
-          TARGET_TIME: '08:00'
           SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-        if: github.event.schedule == '20 4 * * *' || github.event_name == 'workflow_dispatch'
-        run: xvfb-run -a python auto_login.py
-
-      - name: Run auto login (08:30)
-        env:
-          TARGET_TIME: '08:30'
-          SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-        if: github.event.schedule == '50 4 * * *'
         run: xvfb-run -a python auto_login.py
 
       - name: Upload screenshots
