@@ -33,9 +33,7 @@ jobs:
       - name: Run auto login (08:00)
         env:
           TARGET_TIME: '08:00'
-          # اگر اجرای دستی بود، بلافاصله اجرا کن؛ در غیر این صورت منتظر ساعت بمان
           SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-        # این step فقط وقتی اجرا می‌شود که cron مربوط به 08:00 باشد یا اجرای دستی باشد
         if: github.event.schedule == '20 4 * * *' || github.event_name == 'workflow_dispatch'
         run: xvfb-run -a python auto_login.py
 
@@ -43,7 +41,6 @@ jobs:
         env:
           TARGET_TIME: '08:30'
           SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-        # این step فقط وقتی اجرا می‌شود که cron مربوط به 08:30 باشد
         if: github.event.schedule == '50 4 * * *'
         run: xvfb-run -a python auto_login.py
 
