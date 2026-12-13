@@ -9,7 +9,7 @@ on:
 jobs:
   login:
     runs-on: ubuntu-latest
-    timeout-minutes: 120 # چون ممکنه تا ۱ ساعت و نیم درگیر باشه
+    timeout-minutes: 150 # چون ممکنه تا ۱ ساعت و نیم درگیر باشه
     steps:
       - uses: actions/checkout@v4
 
