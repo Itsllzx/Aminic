@@ -84,7 +84,8 @@ async def main():
         print(f"Opening {URL} ...", flush=True)
         await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
         await page.wait_for_timeout(4000)
-        await page.screenshot(path=f"before_fill_{TARGET_TIME_STR.replace(':','')}.png", full_page=True)
+        tag = TARGET_TIME_STR.replace(":", "")
+        await page.screenshot(path=f"before_fill_{tag}.png", full_page=True)
 
         # ۲) پر کردن فیلد نام
         name_filled = False
@@ -132,9 +133,9 @@ async def main():
                 print(f"❌ Login selector {sel} -> {type(e).__name__}", flush=True)
 
         await page.wait_for_timeout(8000)
-        await page.screenshot(path=f"after_click_{TARGET_TIME_STR.replace(':','')}.png", full_page=True)
+        await page.screenshot(path=f"after_click_{tag}.png", full_page=True)
 
-        with open(f"final_page_{TARGET_TIME_STR.replace(':','')}.html", "w", encoding="utf-8") as f:
+        with open(f"final_page_{tag}.html", "w", encoding="utf-8") as f:
             f.write(await page.content())
 
         if not clicked_selector:
