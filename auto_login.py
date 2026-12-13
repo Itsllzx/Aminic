@@ -8,130 +8,132 @@ URL = "https://conference.fanotech.ir/mspde?lang=fa"
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 FULL_NAME = "محمد حیدری"
 
-TARGET_TIME_STR = os.getenv("TARGET_TIME", "08:00")
-TARGET_HOUR, TARGET_MINUTE = map(int, TARGET_TIME_STR.split(":"))
+# لیست ساعت‌هایی که قراره تلاش کنه
+ATTEMPT_TIMES = ["08:00", "08:30", "08:45"]
 
-# دقیقاً همون فیلدی که توی عکس بود
+# بعد از ورود موفق، چند دقیقه در کلاس بمونیم
+STAY_MINUTES = 60
+
 NAME_SELECTORS = [
     'input[placeholder="نام و نام خانوادگی"]',
     'input[type="text"]'
 ]
 
-# دقیقاً همون دکمه سبزی که توی عکس بود
 LOGIN_BUTTON_SELECTORS = [
     'button:has-text("ورود مهمان")',
     'button:has-text("ورود")'
 ]
 
-def compute_target():
+def get_targets():
     now = datetime.now(IRAN_TZ)
-    target = now.replace(hour=TARGET_HOUR, minute=TARGET_MINUTE, second=0, microsecond=0)
-    delta = (now - target).total_seconds()
+    targets = []
+    for t_str in ATTEMPT_TIMES:
+        h, m = map(int, t_str.split(":"))
+        t = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        # اگر زمان گذشته باشه، برای فردا تنظیمش کن (برای اجرای روزانه)
+        if t < now - timedelta(minutes=30):
+            t += timedelta(days=1)
+        targets.append(t)
+    return sorted(targets)
 
-    if 0 <= delta < 1800:
-        return now
-    if target <= now:
-        target += timedelta(days=1)
-    return target
+async def try_click_login(page):
+    """تلاش برای پیدا کردن و کلیک روی دکمه ورود"""
+    for sel in LOGIN_BUTTON_SELECTORS:
+        try:
+            loc = page.locator(sel).first
+            await loc.wait_for(state="visible", timeout=3000)
+            if await loc.is_enabled():
+                await loc.click()
+                print(f"✅ Clicked login using: {sel}", flush=True)
+                return True
+        except Exception:
+            pass
+    return False
 
 async def main():
     skip_wait = os.getenv("SKIP_WAIT") == "1"
-    target = datetime.now(IRAN_TZ) if skip_wait else compute_target()
-    preload_at = target - timedelta(seconds=20)
-
-    print(f"🎯 Target time (Iran): {target.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
-    print(f"🕐 Now (Iran): {datetime.now(IRAN_TZ).strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
-
-    while True:
-        now = datetime.now(IRAN_TZ)
-        wait = (preload_at - now).total_seconds()
-        if wait <= 0:
-            break
-        print(f"[{now.strftime('%H:%M:%S')}] waiting {wait:.0f}s until preload...", flush=True)
-        await asyncio.sleep(min(wait, 60))
+    
+    if skip_wait:
+        targets = [datetime.now(IRAN_TZ)]
+        print("🚀 Manual run: executing immediately.", flush=True)
+    else:
+        targets = get_targets()
+        print(f"🎯 Targets (Iran): {[t.strftime('%H:%M') for t in targets]}", flush=True)
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             headless=False,
-            args=[
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-blink-features=AutomationControlled",
-            ],
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
         )
         context = await browser.new_context(
-            user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        "Chrome/122.0.0.0 Safari/537.36"),
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             viewport={"width": 1366, "height": 768},
             locale="fa-IR",
             timezone_id="Asia/Tehran",
         )
         page = await context.new_page()
 
-        print(f"Opening {URL} ...", flush=True)
-        await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-        await page.wait_for_timeout(4000)
-        
-        tag = TARGET_TIME_STR.replace(":", "")
-        
-        # پر کردن فیلد نام
-        name_filled = False
-        for sel in NAME_SELECTORS:
-            try:
-                loc = page.locator(sel).first
-                await loc.wait_for(state="visible", timeout=4000)
-                await loc.fill(FULL_NAME)
-                print(f"✅ Name filled using: {sel}", flush=True)
-                name_filled = True
-                break
-            except Exception as e:
-                print(f"❌ Name selector {sel} -> {type(e).__name__}", flush=True)
+        clicked_successfully = False
 
-        if not name_filled:
+        for target in targets:
+            # اگر ۲۰ ثانیه قبل از زمان هدف هستیم، صفحه رو لود کن
+            preload_at = target - timedelta(seconds=20)
+            while datetime.now(IRAN_TZ) < preload_at:
+                wait = (preload_at - datetime.now(IRAN_TZ)).total_seconds()
+                await asyncio.sleep(min(wait, 30))
+
+            print(f"\n[{datetime.now(IRAN_TZ).strftime('%H:%M:%S')}] Preparing for target {target.strftime('%H:%M')}...", flush=True)
+            await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+            await page.wait_for_timeout(3000)
+
+            # پر کردن اسم
+            for sel in NAME_SELECTORS:
+                try:
+                    loc = page.locator(sel).first
+                    await loc.wait_for(state="visible", timeout=3000)
+                    await loc.fill(FULL_NAME)
+                    break
+                except Exception:
+                    pass
+
+            # صبر تا راس ساعت
+            while datetime.now(IRAN_TZ) < target:
+                await asyncio.sleep(1)
+
+            print(f"[{datetime.now(IRAN_TZ).strftime('%H:%M:%S')}] Trying to login for {target.strftime('%H:%M')}...", flush=True)
+
+            # تلاش برای کلیک (به مدت ۲ دقیقه تلاش میکنه، هر ۱۵ ثانیه یکبار)
+            for _ in range(8):
+                if await try_click_login(page):
+                    clicked_successfully = True
+                    break
+                await asyncio.sleep(15)
+
+            if clicked_successfully:
+                print(f"🎉 Successfully entered class at {datetime.now(IRAN_TZ).strftime('%H:%M:%S')}!", flush=True)
+                break
+            else:
+                print(f"⚠️ Could not enter at {target.strftime('%H:%M')}. Moving to next time...", flush=True)
+
+        if not clicked_successfully:
+            await page.screenshot(path="failed_all.png", full_page=True)
+            with open("failed_all.html", "w", encoding="utf-8") as f:
+                f.write(await page.content())
             await browser.close()
-            raise SystemExit("NAME INPUT NOT FOUND")
+            raise SystemExit("❌ Could not click login button in any of the given times.")
 
-        await page.wait_for_timeout(500)
+        # حالا که وارد شدیم، بذار بمونه
+        await page.wait_for_timeout(5000)
+        await page.screenshot(path="entered_class.png", full_page=True)
+        print(f"🚪 Entered. Staying for {STAY_MINUTES} minutes...", flush=True)
 
-        # صبر تا راس ساعت
-        while True:
-            now = datetime.now(IRAN_TZ)
-            wait = (target - now).total_seconds()
-            if wait <= 0:
-                break
-            await asyncio.sleep(min(wait, 5))
+        for i in range(STAY_MINUTES):
+            await page.wait_for_timeout(60000)
+            print(f"⏱️ {i+1} min...", flush=True)
+            if (i + 1) % 10 == 0:
+                await page.screenshot(path=f"stay_{i+1}min.png", full_page=True)
 
-        print(f"[{datetime.now(IRAN_TZ).strftime('%H:%M:%S')}] Clicking login...", flush=True)
-
-        # کلیک روی دکمه ورود مهمان
-        clicked_selector = None
-        for sel in LOGIN_BUTTON_SELECTORS:
-            try:
-                loc = page.locator(sel).first
-                await loc.wait_for(state="visible", timeout=3000)
-                await loc.click()
-                clicked_selector = sel
-                print(f"✅ Clicked login using: {sel}", flush=True)
-                break
-            except Exception as e:
-                print(f"❌ Login selector {sel} -> {type(e).__name__}", flush=True)
-
-        await page.wait_for_timeout(8000)
-        await page.screenshot(path=f"after_click_{tag}.png", full_page=True)
-
-        with open(f"final_page_{tag}.html", "w", encoding="utf-8") as f:
-            f.write(await page.content())
-
-        if not clicked_selector:
-            await browser.close()
-            raise SystemExit("LOGIN BUTTON NOT FOUND")
-
-        print(f"Final URL: {page.url}", flush=True)
-        print(f"Page title: {await page.title()}", flush=True)
-        
-        # یه کم صبر میکنیم تا کلاس لود بشه
-        await page.wait_for_timeout(10000) 
+        print("✅ Done. Closing browser.", flush=True)
         await browser.close()
 
 asyncio.run(main())
