@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright
 URL = "https://conference.fanotech.ir/mspde?lang=fa"
 
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
-FULL_NAME = "محمد حیدری"
+FULL_NAME = "پریا مدبر راد"
 
 # لیست ساعت‌هایی که قراره تلاش کنه
 ATTEMPT_TIMES = ["08:00", "08:30", "08:45"]
