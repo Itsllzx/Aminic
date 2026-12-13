@@ -1,0 +1,57 @@
+name: Auto Login Fanotech
+
+on:
+  schedule:
+    # 07:50 به وقت ایران → هدف 08:00
+    - cron: '20 4 * * *'
+    # 08:20 به وقت ایران → هدف 08:30
+    - cron: '50 4 * * *'
+  workflow_dispatch:   # اجرای دستی برای تست
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Show UTC and Tehran time
+        run: |
+          echo "UTC:    $(date -u)"
+          echo "Tehran: $(TZ=Asia/Tehran date)"
+          echo "Triggered by: ${{ github.event.schedule }}"
+
+      - name: Run auto login (08:00)
+        env:
+          TARGET_TIME: '08:00'
+          # اگر اجرای دستی بود، بلافاصله اجرا کن؛ در غیر این صورت منتظر ساعت بمان
+          SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        # این step فقط وقتی اجرا می‌شود که cron مربوط به 08:00 باشد یا اجرای دستی باشد
+        if: github.event.schedule == '20 4 * * *' || github.event_name == 'workflow_dispatch'
+        run: xvfb-run -a python auto_login.py
+
+      - name: Run auto login (08:30)
+        env:
+          TARGET_TIME: '08:30'
+          SKIP_WAIT: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        # این step فقط وقتی اجرا می‌شود که cron مربوط به 08:30 باشد
+        if: github.event.schedule == '50 4 * * *'
+        run: xvfb-run -a python auto_login.py
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-${{ github.run_id }}
+          path: |
+            *.png
+            *.html
