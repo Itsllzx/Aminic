@@ -6,12 +6,9 @@ from playwright.async_api import async_playwright
 URL = "https://conference.fanotech.ir/mspde?lang=fa"
 
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
-FULL_NAME = "پریا مدبر راد"
+FULL_NAME = "پریا مدبرراد"
 
-# لیست ساعت‌هایی که قراره تلاش کنه
 ATTEMPT_TIMES = ["08:00", "08:30", "08:45"]
-
-# ساعتی که باید از کلاس خارج بشه (کمی بعد از ۹:۴۰ برای اطمینان)
 LEAVE_TIME_STR = "09:45"
 
 NAME_SELECTORS = [
@@ -35,16 +32,28 @@ def get_targets():
         targets.append(t)
     return sorted(targets)
 
+async def check_if_inside(page):
+    """چک میکنه آیا واقعاً وارد کلاس شده یا نه"""
+    try:
+        # اگر کلمه 'پیام ها' یا 'خروج از اتاق' توی صفحه بود، یعنی وارد شده
+        await page.wait_for_selector('text=پیام ها, text=خروج از اتاق', timeout=5000)
+        return True
+    except Exception:
+        return False
+
 async def try_click_login(page):
-    """تلاش برای پیدا کردن و کلیک روی دکمه ورود"""
     for sel in LOGIN_BUTTON_SELECTORS:
         try:
             loc = page.locator(sel).first
             await loc.wait_for(state="visible", timeout=3000)
             if await loc.is_enabled():
                 await loc.click()
-                print(f"✅ Clicked login using: {sel}", flush=True)
-                return True
+                print(f"👆 Clicked login using: {sel}. Checking if we are inside...", flush=True)
+                # صبر میکنیم ببینیم صفحه عوض میشه یا نه
+                if await check_if_inside(page):
+                    return True
+                else:
+                    print("⚠️ Clicked, but still on login page (maybe room not open or WebRTC failed).", flush=True)
         except Exception:
             pass
     return False
@@ -98,11 +107,21 @@ async def main():
 
             print(f"[{datetime.now(IRAN_TZ).strftime('%H:%M:%S')}] Trying to login for {target.strftime('%H:%M')}...", flush=True)
 
+            # ۸ بار تلاش (هر ۱۵ ثانیه یکبار) - یعنی ۲ دقیقه فرصت ورود
             for _ in range(8):
                 if await try_click_login(page):
                     clicked_successfully = True
                     break
                 await asyncio.sleep(15)
+                # رفرش صفحه برای تلاش بعدی
+                await page.reload(wait_until="domcontentloaded")
+                await page.wait_for_timeout(2000)
+                for sel in NAME_SELECTORS:
+                    try:
+                        await page.locator(sel).first.fill(FULL_NAME)
+                        break
+                    except:
+                        pass
 
             if clicked_successfully:
                 print(f"🎉 Successfully entered class at {datetime.now(IRAN_TZ).strftime('%H:%M:%S')}!", flush=True)
@@ -112,16 +131,13 @@ async def main():
 
         if not clicked_successfully:
             await page.screenshot(path="failed_all.png", full_page=True)
-            with open("failed_all.html", "w", encoding="utf-8") as f:
-                f.write(await page.content())
             await browser.close()
-            raise SystemExit("❌ Could not click login button in any of the given times.")
+            raise SystemExit("❌ Could not enter the classroom in any of the given times.")
 
-        # === بخش موندن در کلاس تا ساعت ۹:۴۵ ===
+        # موندن تا ساعت خروج
         await page.wait_for_timeout(5000)
         await page.screenshot(path="entered_class.png", full_page=True)
         
-        # محاسبه ساعت خروج
         leave_h, leave_m = map(int, LEAVE_TIME_STR.split(":"))
         leave_time = datetime.now(IRAN_TZ).replace(hour=leave_h, minute=leave_m, second=0, microsecond=0)
         
@@ -130,11 +146,9 @@ async def main():
         while datetime.now(IRAN_TZ) < leave_time:
             remaining = (leave_time - datetime.now(IRAN_TZ)).total_seconds()
             print(f"⏱️ Still in class... ({(int(remaining//60))} minutes remaining)", flush=True)
-            # هر ۱۰ دقیقه یه بار چک میکنیم (که مرورگر کرش نکنه)
             await asyncio.sleep(min(600, remaining))
 
         print(f"✅ Reached {LEAVE_TIME_STR}. Closing browser.", flush=True)
-        await page.screenshot(path="leaving_class.png", full_page=True)
         await browser.close()
 
 asyncio.run(main())
